@@ -5,6 +5,14 @@ import { SiFacebook, SiInstagram, SiTiktok } from 'react-icons/si';
 import { contactConfig, creationStoryTemplate, text, type CopyKey, type Language } from './content';
 import { useMetadata } from './lib/metadata';
 import { CataloguePage } from './pages/catalogue';
+import { DashboardPage } from './pages/dashboard';
+import { SettingsPage } from './pages/settings';
+import { LogsPage } from './pages/logs';
+import { ServiceStatusPage } from './pages/service-status';
+import { recordActivity } from './console/activity';
+import { readSettings } from './console/settings';
+
+const consoleRoutes = ['/dashboard', '/settings', '/logs', '/service-status'];
 
 const LanguageContext = createContext<{ language: Language; setLanguage: (language: Language) => void } | null>(null);
 const languageOptions: { value: Language; flag: string; short: string; label: string }[] = [
@@ -471,26 +479,67 @@ function NotFound() {
   return <main className="not-found"><div className="eyebrow">SAER GOLD</div><h1 className="serif">404</h1><Link href="/" className="gold-button">{text('notFoundLabel', language)} <ArrowRight size={14} /></Link></main>;
 }
 
+function SiteRoutes({ language }: { language: Language }) {
+  const [location] = useLocation();
+  const path = location.replace(/\/$/, '') || '/';
+  if (consoleRoutes.includes(path)) {
+    return <Switch>
+      <Route path="/dashboard" component={DashboardPage} />
+      <Route path="/settings" component={SettingsPage} />
+      <Route path="/logs" component={LogsPage} />
+      <Route path="/service-status" component={ServiceStatusPage} />
+    </Switch>;
+  }
+  return <div className="site-shell" id="top">
+    <Header />
+    <LanguageNotice />
+    <Switch>
+      <Route path="/" component={Home} />
+      <Route path="/collections">{() => <CataloguePage language={language} whatsappAction={<WhatsAppButton />} />}</Route>
+      <Route path="/contact" component={Contact} />
+      <Route component={NotFound} />
+    </Switch>
+    <Footer />
+    <WhatsAppButton floating />
+  </div>;
+}
+
 function App() {
-  const [language, setLanguage] = useState<Language>('FR');
+  const [language, setLanguage] = useState<Language>(() => readSettings().defaultLanguage);
   useEffect(() => {
     document.documentElement.lang = language.toLowerCase();
   }, [language]);
+  useEffect(() => {
+    const handleError = (event: ErrorEvent) => {
+      if (!readSettings().captureErrors) return;
+      recordActivity({
+        level: 'error',
+        source: 'interface',
+        message: event.message || 'Erreur inattendue dans l’interface',
+        details: event.filename ? `${event.filename}:${event.lineno}` : undefined,
+      });
+    };
+    const handleRejection = (event: PromiseRejectionEvent) => {
+      if (!readSettings().captureErrors) return;
+      const reason = event.reason;
+      recordActivity({
+        level: 'error',
+        source: 'interface',
+        message: 'Promesse rejetée dans l’interface',
+        details: reason instanceof Error ? reason.message : String(reason),
+      });
+    };
+    window.addEventListener('error', handleError);
+    window.addEventListener('unhandledrejection', handleRejection);
+    return () => {
+      window.removeEventListener('error', handleError);
+      window.removeEventListener('unhandledrejection', handleRejection);
+    };
+  }, []);
   return <LanguageContext.Provider value={{ language, setLanguage }}>
     <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
       <HashAnchorScroll />
-      <div className="site-shell" id="top">
-        <Header />
-        <LanguageNotice />
-        <Switch>
-          <Route path="/" component={Home} />
-          <Route path="/collections">{() => <CataloguePage language={language} whatsappAction={<WhatsAppButton />} />}</Route>
-          <Route path="/contact" component={Contact} />
-          <Route component={NotFound} />
-        </Switch>
-        <Footer />
-        <WhatsAppButton floating />
-      </div>
+      <SiteRoutes language={language} />
     </WouterRouter>
   </LanguageContext.Provider>;
 }
